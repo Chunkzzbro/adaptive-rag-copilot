@@ -1,0 +1,92 @@
+[
+  {
+    "id": 1,
+    "question": "What is Retrieval-Augmented Generation?",
+    "ground_truth": "Retrieval-Augmented Generation (RAG) is a technique that enhances LLM responses by first retrieving relevant documents from an external knowledge base and then using those documents as context for generation. It was introduced to address LLM limitations such as hallucination and knowledge cutoffs.",
+    "category": "factual"
+  },
+  {
+    "id": 2,
+    "question": "What is BM25 and what is it used for?",
+    "ground_truth": "BM25 (Best Match 25) is a probabilistic keyword-based retrieval algorithm that ranks documents based on query term frequency. It calculates relevance using term frequency, inverse document frequency, and document length normalization. It is particularly effective for exact-term searches involving product codes, proper nouns, technical terms, and abbreviations.",
+    "category": "factual"
+  },
+  {
+    "id": 3,
+    "question": "What is the transformer architecture?",
+    "ground_truth": "The transformer architecture is the foundation of modern LLMs, introduced in the 2017 paper 'Attention Is All You Need'. It processes all tokens in parallel using self-attention, which allows each token to attend to every other token in the sequence. Key components include multi-head attention layers, feed-forward networks, layer normalization, and positional encodings.",
+    "category": "factual"
+  },
+  {
+    "id": 4,
+    "question": "How does RAG reduce hallucination?",
+    "ground_truth": "RAG reduces hallucination by instructing the model to answer only from retrieved context rather than relying on parametric knowledge. Because the model is grounded in retrieved documents, it is less likely to fabricate information. However, RAG systems can still hallucinate if the model does not stay strictly grounded in the retrieved context.",
+    "category": "analytical"
+  },
+  {
+    "id": 5,
+    "question": "What is the difference between BM25 and vector search?",
+    "ground_truth": "BM25 is a keyword-based retrieval algorithm that matches based on literal token overlap and does not understand semantic similarity. Vector search uses dense embeddings to capture semantic meaning and handles paraphrasing well. BM25 excels at exact-term matches while vector search handles synonyms and conceptually similar queries. Hybrid search combines both to capture the strengths of each approach.",
+    "category": "comparative"
+  },
+  {
+    "id": 6,
+    "question": "What is Reciprocal Rank Fusion?",
+    "ground_truth": "Reciprocal Rank Fusion (RRF) is an algorithm for merging ranked lists from multiple retrieval systems. It assigns each document a fused score based on its rank position in each individual list, using the formula: score = sum(1 / (k + rank)) where k is typically 60. RRF is rank-based and requires no score normalization between systems.",
+    "category": "factual"
+  },
+  {
+    "id": 7,
+    "question": "What are the three core RAGAS metrics?",
+    "ground_truth": "The three core RAGAS metrics are Faithfulness (measures whether the generated answer is supported by retrieved context), Answer Relevance (measures whether the answer addresses the question), and Context Precision (measures whether retrieved chunks are relevant to the question). All metrics return values between 0 and 1, with higher values being better.",
+    "category": "factual"
+  },
+  {
+    "id": 8,
+    "question": "What is the advantage of semantic chunking over fixed-size chunking?",
+    "ground_truth": "Semantic chunking splits text at natural sentence or paragraph boundaries, targeting a token count but never breaking mid-sentence. This preserves the coherence of each chunk and improves both embedding quality and the readability of retrieved context. Fixed-size chunking can break sentences and paragraphs mid-thought, degrading retrieval precision.",
+    "category": "comparative"
+  },
+  {
+    "id": 9,
+    "question": "What is hallucination in language models?",
+    "ground_truth": "Hallucination refers to the generation of factually incorrect, fabricated, or unsupported content by a language model. There are two types: intrinsic hallucination where the model contradicts provided context, and extrinsic hallucination where the model adds information not present in any source. Hallucinations occur because LLMs generate tokens based on statistical patterns rather than grounded knowledge.",
+    "category": "factual"
+  },
+  {
+    "id": 10,
+    "question": "What is a vector database and how does it differ from a traditional database?",
+    "ground_truth": "A vector database is a specialized storage system designed to efficiently store and search high-dimensional embedding vectors using approximate nearest neighbor algorithms like HNSW. Unlike traditional databases that search by exact key matches, vector databases find the most semantically similar documents to a query vector. Key operations are upsert (storing vectors with metadata) and search (finding top-k nearest neighbors).",
+    "category": "comparative"
+  },
+  {
+    "id": 11,
+    "question": "What is Qdrant?",
+    "ground_truth": "Qdrant is an open-source vector database written in Rust, known for its performance, filtering capabilities, and support for hybrid search. It is one of several popular vector databases including Pinecone, Weaviate, and Chroma.",
+    "category": "factual"
+  },
+  {
+    "id": 12,
+    "question": "What is the role of cosine similarity in embedding-based search?",
+    "ground_truth": "Cosine similarity is the standard metric for comparing embedding vectors in semantic search. It returns a value between -1 and 1 where 1 indicates identical meaning. Embedding-based search finds documents by computing cosine similarity between the query vector and all stored document vectors, returning the top-k most similar results.",
+    "category": "factual"
+  },
+  {
+    "id": 13,
+    "question": "Why does naive RAG fail on exact-term lookups?",
+    "ground_truth": "Naive RAG relies solely on semantic vector search, which does not match based on literal token overlap. For queries involving exact product codes, proper nouns, technical abbreviations, or specific terms, BM25 keyword search outperforms dense vector search because BM25 directly matches query tokens against document tokens. Hybrid search combining BM25 and vector search addresses this limitation.",
+    "category": "analytical"
+  },
+  {
+    "id": 14,
+    "question": "What is the difference between a cross-encoder and a bi-encoder for re-ranking?",
+    "ground_truth": "A bi-encoder encodes the query and document independently into separate vectors and compares them via cosine similarity, which is fast but less accurate. A cross-encoder jointly encodes the query and document together, producing a more accurate relevance score by allowing full attention between query and document tokens. Cross-encoders are used for re-ranking because they are more accurate than bi-encoders, though at higher latency.",
+    "category": "comparative"
+  },
+  {
+    "id": 15,
+    "question": "What are the two phases of the standard RAG pipeline?",
+    "ground_truth": "The standard RAG pipeline consists of two phases: an offline ingestion phase where documents are chunked and embedded into a vector database, and an online query phase where user questions are embedded and matched against stored vectors to retrieve relevant context for generation.",
+    "category": "factual"
+  }
+]
