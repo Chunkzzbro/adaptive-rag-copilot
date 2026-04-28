@@ -30,4 +30,23 @@ class HybridRetriever:
         sparse_results: List[RetrievedChunk],
         top_k: int,
     ) -> List[RetrievedChunk]:
-        raise NotImplementedError
+        scores: dict[str, float] = {}
+        chunk_map: dict[str, RetrievedChunk] = {}
+
+        for rank, chunk in enumerate(dense_results):
+            scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1.0 / (RRF_K + rank + 1)
+            chunk_map[chunk.chunk_id] = chunk
+
+        for rank, chunk in enumerate(sparse_results):
+            scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1.0 / (RRF_K + rank + 1)
+            chunk_map[chunk.chunk_id] = chunk
+
+        sorted_ids = sorted(scores, key=lambda cid: scores[cid], reverse=True)[:top_k]
+
+        result = []
+        for cid in sorted_ids:
+            chunk = chunk_map[cid]
+            chunk.score = round(scores[cid], 6)
+            result.append(chunk)
+
+        return result

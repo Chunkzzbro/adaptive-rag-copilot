@@ -19,13 +19,34 @@ class SparseRetriever:
         self.chunks: List[dict] = []
 
     def build_index(self, chunks: list) -> None:
-        raise NotImplementedError
+        self.chunks = [
+            {
+                "chunk_id": c.chunk_id,
+                "text": c.text,
+                "source": c.source,
+                "page": getattr(c, "page", 0),
+                "metadata": c.metadata,
+            }
+            for c in chunks
+        ]
+        tokenized = [self._tokenize(c["text"]) for c in self.chunks]
+        self.bm25 = BM25Okapi(tokenized)
+        log.info("bm25_index_built", chunks=len(self.chunks))
 
     def save_index(self) -> None:
-        raise NotImplementedError
+        BM25_INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with open(BM25_INDEX_PATH, "wb") as f:
+            pickle.dump({"bm25": self.bm25, "chunks": self.chunks}, f)
+        log.info("bm25_index_saved", path=str(BM25_INDEX_PATH))
 
     def load_index(self) -> None:
-        raise NotImplementedError
+        if not BM25_INDEX_PATH.exists():
+            raise FileNotFoundError(f"BM25 index not found at {BM25_INDEX_PATH}. Run ingest first.")
+        with open(BM25_INDEX_PATH, "rb") as f:
+            data = pickle.load(f)
+        self.bm25 = data["bm25"]
+        self.chunks = data["chunks"]
+        log.info("bm25_index_loaded", chunks=len(self.chunks))
 
     def retrieve(self, query: str, top_k: int | None = None) -> List[RetrievedChunk]:
         top_k = top_k or settings.top_k_retrieve
@@ -39,4 +60,18 @@ class SparseRetriever:
         return text.lower().split()
 
     def _search(self, query: str, top_k: int) -> List[RetrievedChunk]:
-        raise NotImplementedError
+        tokens = self._tokenize(query)
+        scores = self.bm25.get_scores(tokens)
+        top_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:top_k]
+        return [
+            RetrievedChunk(
+                chunk_id=self.chunks[i]["chunk_id"],
+                text=self.chunks[i]["text"],
+                source=self.chunks[i]["source"],
+                score=float(scores[i]),
+                metadata=self.chunks[i]["metadata"],
+                page=self.chunks[i].get("page", 0),
+            )
+            for i in top_indices
+            if scores[i] > 0
+        ]

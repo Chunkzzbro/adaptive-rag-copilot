@@ -38,14 +38,15 @@
 ---
 
 ## Phase 2: Intelligence
-- [ ] retrieval/sparse.py — BM25 index
-- [ ] retrieval/hybrid.py — RRF fusion (dense + BM25)
-- [ ] retrieval/reranker.py — cross-encoder re-ranker
-- [ ] ingestion/embedder.py updated — contextual retrieval (Claude context prepend)
-- [ ] ingestion/metadata_extractor.py — Claude metadata extraction
-- [ ] retrieval/structured.py — SQLite filter + vector search
+- [x] retrieval/sparse.py — BM25 index (build, save, load, search)
+- [x] retrieval/hybrid.py — RRF fusion (dense + BM25, k=60)
+- [x] retrieval/reranker.py — cross-encoder re-ranker (was complete in stub)
+- [x] ingestion/embedder.py updated — contextual retrieval (opt-in, LLM context prepend)
+- [x] ingestion/metadata_extractor.py — store() + _parse_response() implemented
+- [x] retrieval/structured.py — SQLite filter + Qdrant MatchAny vector search
+- [x] pipeline.py — Phase2Pipeline wiring all components
 - [ ] RAGAS benchmark: RAG vs Hybrid vs Structured comparison table
-- [ ] Phase 2 tests passing
+- [x] Phase 2 tests passing — 45/45 (21 new Phase 2 tests)
 - [ ] Phase 2 committed (with user approval)
 
 ---
@@ -84,4 +85,4 @@
 ---
 
 ## Last Updated
-2026-04-28 — Phase 1 complete
+2026-04-28 — Phase 2 implementation complete, pending RAGAS benchmark + commit

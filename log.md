@@ -49,6 +49,30 @@
 
 ---
 
+## 2026-04-28 — Phase 2: Intelligence
+
+### Added
+- `retrieval/sparse.py` — `SparseRetriever`: `build_index` (BM25Okapi on tokenized chunks), `save_index` / `load_index` (pickle to `data/bm25_index.pkl`), `_search` (BM25 scores → sort → `RetrievedChunk` list; zero-score results excluded)
+- `retrieval/hybrid.py` — `HybridRetriever._reciprocal_rank_fusion`: standard RRF (score = Σ 1/(k+rank+1), k=60); deduplicates by chunk_id, overlap chunks score higher than single-list hits
+- `ingestion/metadata_extractor.py` — `store()` (sqlite-utils upsert to `chunks` table with JSON-serialised lists); `_parse_response()` (regex JSON extraction + fallback to default `ChunkMetadata` on parse error)
+- `retrieval/structured.py` — `_extract_entities()` (regex: quoted phrases + capitalized words, no LLM call); `_filter_by_metadata()` (SQLite LIKE query on entities + keywords columns; graceful fallback if DB missing); `_vector_search_on_candidates()` (Qdrant `query_points` with `MatchAny` filter on candidate IDs, falls back to unfiltered if no candidates)
+- `ingestion/embedder.py` — `embed_and_store(contextual=False)`: optional contextual retrieval mode; calls utility LLM to prepend a one-sentence context summary to each chunk text before embedding
+- `pipeline.py` — `Phase2Pipeline`: wires embedder → dense + sparse + hybrid + structured + reranker + metadata extractor; `ingest()` builds BM25 index and extracts/stores metadata in one pass; `query(strategy=)` dispatches to hybrid/structured/rag, optionally reranks
+- `tests/test_phase2.py` — 21 new unit tests (BM25 build/search/edge-cases, RRF formula/dedup/overlap/empty-list, metadata parse, entity extraction)
+
+### Notes
+- `CrossEncoderReranker` was already fully implemented in the stub — no changes needed
+- Contextual retrieval is opt-in (`contextual=True` at ingest time) — adds one LLM call per chunk, skip for dev speed
+- RAGAS benchmark (RAG vs Hybrid vs Structured) deferred until Phase 2 end-to-end smoke test runs successfully
+- BM25 index is `.pkl` (gitignored), rebuilt on each ingest run
+
+### Test Results
+- **45/45 passed** (0 failures)
+- Phase 1 tests: 24/24 still green — no regressions
+- Phase 2 new tests: 21/21 (BM25: 6, RRF: 7, MetadataExtractor: 4, StructuredEntityExtraction: 4)
+
+---
+
 ## 2026-04-28 — Phase 1: Smoke Test + Bug Fixes
 
 ### Added

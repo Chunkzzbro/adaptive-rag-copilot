@@ -38,11 +38,40 @@ class Embedder:
             dim=self._dim,
         )
 
-    def embed_and_store(self, chunks: List[Chunk]) -> None:
-        texts = [chunk.text for chunk in chunks]
+    def embed_and_store(self, chunks: List[Chunk], contextual: bool = False) -> None:
+        if contextual:
+            texts = [self._prepend_context(chunk) for chunk in chunks]
+            log.info("contextual_retrieval_enabled", chunks=len(chunks))
+        else:
+            texts = [chunk.text for chunk in chunks]
         embeddings = self._embed_batch(texts)
         self._upsert_to_qdrant(chunks, embeddings)
-        log.info("chunks_stored", count=len(chunks))
+        log.info("chunks_stored", count=len(chunks), contextual=contextual)
+
+    def _prepend_context(self, chunk: Chunk) -> str:
+        prompt = (
+            f"Give a one-sentence summary of what this text chunk is about, "
+            f"to help with retrieval. Then output the original text.\n\n"
+            f"Text:\n{chunk.text}\n\nContext summary + original text:"
+        )
+        if settings.llm_backend == "claude":
+            import anthropic
+            client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+            response = client.messages.create(
+                model=settings.claude_utility_model,
+                max_tokens=256,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            context = response.content[0].text
+        else:
+            client = OpenAI(base_url=settings.ollama_base_url, api_key="ollama")
+            response = client.chat.completions.create(
+                model=settings.ollama_utility_model,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=256,
+            )
+            context = response.choices[0].message.content
+        return f"{context}\n\n{chunk.text}"
 
     def embed_query(self, query: str) -> List[float]:
         response = self._client.embeddings.create(model=self._model, input=query)
