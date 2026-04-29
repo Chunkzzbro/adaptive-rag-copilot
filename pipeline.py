@@ -178,6 +178,14 @@ class Phase3Pipeline:
         self.embedder = Embedder()
         self.dense = DenseRetriever(self.embedder, qdrant_client=self.embedder.qdrant)
         self.sparse = SparseRetriever()
+        # Auto-load saved BM25 pickle so the server can serve hybrid/structured
+        # queries after a restart without requiring re-ingestion.
+        from retrieval.sparse import BM25_INDEX_PATH
+        if BM25_INDEX_PATH.exists():
+            try:
+                self.sparse.load_index()
+            except Exception as e:
+                log.warning("bm25_autoload_failed", error=str(e))
         self.hybrid = HybridRetriever(self.dense, self.sparse)
         self.structured = StructuredRetriever(self.dense)
         self.reranker = CrossEncoderReranker()
@@ -190,7 +198,17 @@ class Phase3Pipeline:
         self.guardrail = GuardrailChecker()
         self.metadata_extractor = MetadataExtractor()
 
-    def ingest(self, path: str, contextual: bool = False) -> int:
+    def ingest(
+        self,
+        path: str,
+        contextual: bool = False,
+        extract_metadata: bool = True,
+    ) -> int:
+        """
+        extract_metadata: when False, skip the per-chunk LLM metadata extraction.
+        Metadata is only used by the structured retrieval strategy; skipping it
+        massively speeds up ingestion on local LLMs (~5s/chunk → 0).
+        """
         loader = DocumentLoader()
         chunker = SemanticChunker(
             target_tokens=settings.chunk_target_tokens,
@@ -204,18 +222,37 @@ class Phase3Pipeline:
         self.sparse.build_index(chunks)
         self.sparse.save_index()
 
-        metadata = self.metadata_extractor.extract(chunks)
-        self.metadata_extractor.store(metadata)
+        if extract_metadata:
+            metadata = self.metadata_extractor.extract(chunks)
+            self.metadata_extractor.store(metadata)
+        else:
+            log.info("metadata_extraction_skipped", chunks=len(chunks))
 
-        log.info("ingest_complete_phase3", path=path, chunks=len(chunks), contextual=contextual)
+        log.info(
+            "ingest_complete_phase3",
+            path=path,
+            chunks=len(chunks),
+            contextual=contextual,
+            extract_metadata=extract_metadata,
+        )
         return len(chunks)
 
-    def query(self, query: str) -> dict:
+    def query(self, query: str, strategy_override: str | None = None) -> dict:
+        """
+        strategy_override: when set ('rag' | 'hybrid' | 'structured'), bypasses the
+        classifier/router and runs a one-shot retrieve → rerank → generate without
+        agent retries. Useful for direct strategy comparison.
+        """
+        if strategy_override:
+            return self._query_direct(query, strategy_override)
+
         start = time.perf_counter()
 
         agent_result = self.agent.run(query)
 
-        # If agent gave up, short-circuit to fallback response
+        # If agent gave up, short-circuit to fallback response — but surface the
+        # last-attempt chunks as sources so the user can inspect what was retrieved
+        # (e.g., to spot bad PDF extraction without having to use a strategy override).
         if agent_result.gave_up or not agent_result.chunks:
             latency_ms = (time.perf_counter() - start) * 1000
             log.info(
@@ -228,7 +265,15 @@ class Phase3Pipeline:
             )
             return {
                 "answer": FALLBACK_RESPONSE,
-                "sources": [],
+                "sources": [
+                    {
+                        "chunk_id": c.chunk_id,
+                        "text": c.text,
+                        "source": c.source,
+                        "score": round(c.score, 4),
+                    }
+                    for c in agent_result.chunks
+                ],
                 "strategy_used": agent_result.strategy,
                 "confidence": round(agent_result.confidence, 3),
                 "latency_ms": round(latency_ms, 1),
@@ -275,5 +320,64 @@ class Phase3Pipeline:
             "retry_count": agent_result.retry_count,
             "grounded": grounded,
             "final_query": agent_result.final_query,
+            "gave_up": False,
+        }
+
+    def _query_direct(self, query: str, strategy: str) -> dict:
+        """One-shot direct retrieval with a forced strategy (no router, no agent retry)."""
+        start = time.perf_counter()
+        retriever = self.router.retrievers.get(strategy)
+        if retriever is None:
+            raise ValueError(f"Unknown strategy: {strategy!r}. Expected one of {list(self.router.retrievers)}.")
+
+        chunks = retriever.retrieve(query)
+        if chunks:
+            chunks = self.reranker.rerank(query, chunks)
+        confidence = self.scorer.score(query, chunks)
+
+        if not chunks:
+            latency_ms = (time.perf_counter() - start) * 1000
+            return {
+                "answer": FALLBACK_RESPONSE,
+                "sources": [],
+                "strategy_used": strategy,
+                "confidence": round(confidence, 3),
+                "latency_ms": round(latency_ms, 1),
+                "retry_count": 0,
+                "grounded": False,
+                "final_query": query,
+                "gave_up": True,
+            }
+
+        gen_result = self.generator.generate(query, chunks)
+        grounded = self.guardrail.is_grounded(gen_result.answer, chunks)
+        latency_ms = (time.perf_counter() - start) * 1000
+
+        log.info(
+            "query_direct_complete",
+            query=query[:60],
+            strategy=strategy,
+            confidence=round(confidence, 3),
+            grounded=grounded,
+            latency_ms=round(latency_ms, 1),
+        )
+
+        return {
+            "answer": gen_result.answer,
+            "sources": [
+                {
+                    "chunk_id": c.chunk_id,
+                    "text": c.text,
+                    "source": c.source,
+                    "score": round(c.score, 4),
+                }
+                for c in chunks
+            ],
+            "strategy_used": strategy,
+            "confidence": round(confidence, 3),
+            "latency_ms": round(latency_ms, 1),
+            "retry_count": 0,
+            "grounded": grounded,
+            "final_query": query,
             "gave_up": False,
         }

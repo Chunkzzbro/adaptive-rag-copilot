@@ -45,8 +45,24 @@ class SemanticChunker:
         ]
 
     def _split_sentences(self, text: str) -> List[str]:
-        sentences = re.split(r"(?<=[.!?])\s+", text)
-        return [s.strip() for s in sentences if s.strip()]
+        raw = re.split(r"(?<=[.!?])\s+", text)
+        sentences = [s.strip() for s in raw if s.strip()]
+        # Hard-split any "sentence" that exceeds target_tokens. PDF extraction
+        # often yields blocks (tables, bullet lists, dense paragraphs) with no
+        # sentence punctuation. Our token estimate (words / 0.75) also under-counts
+        # for dense PDF text — embedding tokenizers can produce 2-3× more tokens
+        # per word than English prose, so we cap aggressively at 1× target.
+        max_tokens = self.target_tokens
+        words_per_piece = max(1, int(self.target_tokens * 0.75))
+        result: List[str] = []
+        for s in sentences:
+            if self._estimate_tokens(s) <= max_tokens:
+                result.append(s)
+                continue
+            words = s.split()
+            for i in range(0, len(words), words_per_piece):
+                result.append(" ".join(words[i : i + words_per_piece]))
+        return result
 
     def _estimate_tokens(self, text: str) -> int:
         # ~0.75 words per token is a conservative estimate

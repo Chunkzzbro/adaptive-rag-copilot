@@ -17,9 +17,11 @@ build/
 venv/
 env/
 
-# Data (don't commit documents or DB)
+# Data (don't commit documents, DB, indexes, or uploads)
 data/documents/
 data/metadata.db
+data/qdrant/
+data/uploads/
 *.pkl
 
 # Logs

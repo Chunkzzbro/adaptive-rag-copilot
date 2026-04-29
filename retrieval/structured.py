@@ -29,10 +29,25 @@ class StructuredRetriever:
         )
         return results
 
+    # Common sentence-initial words that get auto-capitalised in queries but
+    # aren't real entities. Filtering these out prevents structured retrieval
+    # from narrowing to garbage chunks (e.g. a chunk whose stored entities
+    # happened to include "What" because the metadata LLM was sloppy).
+    _NON_ENTITY_CAPS = frozenset({
+        "What", "Who", "When", "Where", "Why", "How", "Which", "Whose",
+        "Tell", "Give", "Show", "List", "Describe", "Explain", "Summarize",
+        "Define", "Find", "Identify", "Compare", "Analyze", "Provide",
+        "Can", "Could", "Would", "Should", "Will", "Does", "Do", "Is",
+        "Are", "Was", "Were", "Has", "Have", "Had", "May", "Might",
+        "I", "We", "You", "They", "It", "He", "She",
+        "The", "A", "An", "Please", "Kindly",
+    })
+
     def _extract_entities(self, query: str) -> List[str]:
         quoted = re.findall(r'"([^"]+)"', query)
         capitalized = re.findall(r'\b[A-Z][a-zA-Z]{2,}\b', query)
-        return list(set(quoted + capitalized))
+        filtered_caps = [w for w in capitalized if w not in self._NON_ENTITY_CAPS]
+        return list(set(quoted + filtered_caps))
 
     def _filter_by_metadata(self, entities: List[str]) -> List[str]:
         if not entities:

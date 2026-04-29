@@ -54,3 +54,18 @@ class TestSemanticChunker:
         chunker = SemanticChunker()
         chunks = chunker.chunk(docs)
         assert all(c.source == "my_doc.txt" for c in chunks)
+
+    def test_oversized_unbroken_text_is_hard_split(self):
+        """A 'sentence' with no punctuation (PDF table, dense block) must be hard-split,
+        not emitted as a single oversized chunk that overflows downstream LLM context."""
+        long_block = " ".join(["word"] * 2000)  # no .!? — single 'sentence' to the regex
+        docs = [Document(content=long_block, source="dense.pdf")]
+        chunker = SemanticChunker(target_tokens=400, overlap_tokens=50)
+        chunks = chunker.chunk(docs)
+        assert len(chunks) > 1
+        # After tightening to 1× target_tokens hard-split, the worst-case chunk is
+        # one capped sentence (≤ target_tokens) plus carry-over overlap.
+        max_allowed = chunker.target_tokens + chunker.overlap_tokens
+        for c in chunks:
+            est = max(1, int(len(c.text.split()) / 0.75))
+            assert est <= max_allowed, f"chunk has {est} tokens, exceeds {max_allowed}"

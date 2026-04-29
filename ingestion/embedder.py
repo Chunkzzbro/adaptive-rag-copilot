@@ -13,6 +13,12 @@ log = structlog.get_logger()
 
 
 class Embedder:
+    # Defensive cap on per-text length sent to the embedding model. nomic-embed-text
+    # on Ollama defaults to a 2048-token context, and dense PDF content can tokenize
+    # far higher than our word-count estimate suggests. ~3000 chars stays safely
+    # under 2048 tokens even for the densest text.
+    _MAX_EMBED_CHARS = 3000
+
     def __init__(self):
         if settings.qdrant_mode == "local":
             self.qdrant = QdrantClient(path=settings.qdrant_local_path)
@@ -74,13 +80,15 @@ class Embedder:
         return f"{context}\n\n{chunk.text}"
 
     def embed_query(self, query: str) -> List[float]:
-        response = self._client.embeddings.create(model=self._model, input=query)
+        safe = query[: self._MAX_EMBED_CHARS]
+        response = self._client.embeddings.create(model=self._model, input=safe)
         return response.data[0].embedding
 
     def _embed_batch(self, texts: List[str], batch_size: int = 100) -> List[List[float]]:
+        safe_texts = [t[: self._MAX_EMBED_CHARS] for t in texts]
         embeddings: List[List[float]] = []
-        for i in range(0, len(texts), batch_size):
-            batch = texts[i : i + batch_size]
+        for i in range(0, len(safe_texts), batch_size):
+            batch = safe_texts[i : i + batch_size]
             response = self._client.embeddings.create(model=self._model, input=batch)
             embeddings.extend(item.embedding for item in response.data)
         return embeddings

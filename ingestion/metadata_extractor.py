@@ -53,9 +53,15 @@ class MetadataExtractor:
         text = self._call_llm(chunk.text)
         return self._parse_response(text, chunk.chunk_id)
 
+    # Defensive cap for chunk text passed to metadata LLM. Local Mistral 7B in
+    # Ollama defaults to a 4096-token context; chunks from dense PDF tables can
+    # blow past that. ~6000 chars ≈ ~1500 tokens leaves plenty of room.
+    _MAX_CHUNK_CHARS = 6000
+
     def _call_llm(self, text: str) -> str:
         from generation.prompts import METADATA_EXTRACTION_PROMPT
-        prompt = METADATA_EXTRACTION_PROMPT.format(text=text)
+        safe_text = text[: self._MAX_CHUNK_CHARS] if len(text) > self._MAX_CHUNK_CHARS else text
+        prompt = METADATA_EXTRACTION_PROMPT.format(text=safe_text)
 
         if settings.llm_backend == "claude":
             return self._call_anthropic(prompt)

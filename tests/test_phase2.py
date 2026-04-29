@@ -191,3 +191,15 @@ class TestStructuredEntityExtraction:
     def test_deduplicates_entities(self):
         entities = self.retriever._extract_entities("BERT BERT transformer")
         assert entities.count("BERT") == 1
+
+    def test_question_words_are_not_entities(self):
+        """Sentence-initial question/imperative words must not be treated as entities."""
+        entities = self.retriever._extract_entities("What is the role about?")
+        assert "What" not in entities
+        entities = self.retriever._extract_entities("Tell me about the responsibilities")
+        assert "Tell" not in entities
+
+    def test_real_entities_survive_alongside_question_words(self):
+        entities = self.retriever._extract_entities("What is Cognizant offering for the role?")
+        assert "Cognizant" in entities
+        assert "What" not in entities

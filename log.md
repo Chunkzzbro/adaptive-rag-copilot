@@ -49,6 +49,96 @@
 
 ---
 
+## 2026-04-29 — Phase 4: Bug Fixes from Real-World Use
+
+After deploying the API + UI and running queries against actual user PDFs (a 7-page
+job description and a 91-page project report), several real-world failure modes
+surfaced. Each fix below was driven by a specific observed failure.
+
+### Changed
+- `ingestion/chunker.py` — hard-split threshold tightened from `2× target_tokens` to `1× target_tokens`. **Why:** dense PDF content (tables, code blocks, math, URLs) tokenizes 2-3× higher than our `words / 0.75` estimate, so a "400-token" chunk could become 1500+ tokens for the embedding model. The old 2× cap let oversized chunks slip through and overflow `nomic-embed-text`'s 2048-token Ollama context.
+- `ingestion/embedder.py` — defensive 3000-char cap (`_MAX_EMBED_CHARS`) applied per-text in `_embed_batch` and `embed_query`. Belt-and-suspenders for the chunker fix above.
+- `ingestion/metadata_extractor.py` — defensive 6000-char cap (`_MAX_CHUNK_CHARS`) before formatting `METADATA_EXTRACTION_PROMPT`. Same rationale, different LLM (Mistral 7B has a 4096-token Ollama default).
+- `pipeline.py` — `Phase3Pipeline.ingest(extract_metadata: bool = True)`. Metadata extraction is only used by structured retrieval and dominates ingestion latency on local Mistral (~5s/chunk). Skipping it makes large-doc ingestion practical.
+- `pipeline.py` — `Phase3Pipeline.__init__` auto-loads the saved BM25 pickle on startup if it exists, so hybrid/structured queries work after server restarts without requiring re-ingestion.
+- `pipeline.py` — give-up branch now surfaces `agent_result.chunks` (the last-attempt chunks) as `sources`. **Why:** when the agent gave up, the UI showed zero sources and users had no way to inspect what was retrieved — making it impossible to distinguish "PDF extraction failed" from "cross-encoder rejected relevant chunks". With chunks visible, users can verify the data is indexed correctly.
+- `agent/loop.py` — `AgentLoop.run()` now tracks `last_chunks` across iterations and returns them in `AgentResult.chunks` when giving up (was `[]`).
+- `retrieval/structured.py` — `_extract_entities` filters out a frozenset of common sentence-initial capitalized words (`What`, `Who`, `Tell`, `Give`, `Define`, etc.). **Why:** without this, queries like "What is the role?" yielded `entities=["What"]`, which either matched nothing (fell back to dense — fine) or worse, matched garbage chunks where Mistral's metadata extraction had stored "What" as an "entity" of a chunk during ingestion (narrowing search to a wrong chunk).
+- `api/main.py` — `/ingest` accepts `extract_metadata: bool = Form(True)` form field; `UPLOAD_DIR` is created defensively in the endpoint (not just lifespan), so the test client (which skips lifespan) doesn't need special setup
+- `ui/app.py` — sidebar checkbox "Extract metadata via LLM" (default off — fast path); query error display now surfaces the response body's `detail` instead of just the status line, so users see what actually went wrong
+- `.gitignore` — added `data/qdrant/`, `data/uploads/` (runtime artifacts)
+
+### Added
+- `tests/test_ingestion.py` — `test_oversized_unbroken_text_is_hard_split` — locks the chunker contract that no chunk exceeds `target_tokens + overlap_tokens` even for a 2000-word block with no sentence punctuation
+- `tests/test_phase2.py` — `test_question_words_are_not_entities` and `test_real_entities_survive_alongside_question_words` — locks the question-word filter behavior
+- `tests/test_phase3.py` — `test_reranker_is_called_per_iteration_when_provided`, `test_reranker_skipped_when_chunks_empty` — locks the reranker-inside-loop integration
+- `tests/test_phase4.py` — `test_ingest_with_metadata_disabled` — verifies the `extract_metadata=false` form param flows through
+
+### Test Results
+- **75/75 passing** (no regressions; 4 new tests added across the fix wave)
+
+### Real-World Issues Caught and Fixed
+| # | Symptom | Root cause | Fix |
+|---|---|---|---|
+| 1 | `Ingest failed: 500 — input length exceeds context length` on a 91-page PDF | Chunker hard-split at 2× target_tokens let dense PDF chunks reach embedder at 1500+ real tokens | Tightened to 1× + defensive char cap in embedder |
+| 2 | Same error after retry | Metadata extractor crashing on long chunk text | Defensive char cap in metadata extractor |
+| 3 | Agent gave up; UI showed empty sources; user had no debug visibility | `AgentLoop` wiped chunks on give-up; pipeline returned `sources: []` | Track + surface last-attempt chunks on give-up |
+| 4 | Hybrid/structured queries failed with `BM25 index not loaded` after server restart | Sparse retriever needs explicit `load_index()` call on init | Auto-load saved BM25 pickle in `Phase3Pipeline.__init__` |
+| 5 | Structured retrieval narrowed to wrong chunks for queries like "What is the role?" | `_extract_entities` treated "What" as a real entity due to capitalisation | Stop-word filter on capitalized terms |
+| 6 | Streamlit showed only `"500 Server Error"` with no detail | UI used `r.raise_for_status()` which strips response body | Show `r.json()["detail"]` instead |
+
+### Notes
+- The cross-encoder (`ms-marco-MiniLM-L-6-v2`) is trained on MS MARCO factoid retrieval and scores summary-style queries (e.g. "tell me about the role", "give me a rundown") near zero. This is a model-level limitation, not a bug. Workaround: use specific factoid phrasing, or force a strategy via the UI dropdown to bypass the confidence gate.
+- Local query rewriting via Mistral 7B is poor — observed rewrites like *"Detail the characteristics and duties associated with a Specific Job Role (please specify the job role in your response)"* actively make queries worse. Phase 5 README will note this and recommend Claude Haiku for the utility-model role in production.
+
+---
+
+## 2026-04-29 — Phase 4: API + UI
+
+### Added
+- `api/metrics.py` — `MetricsTracker`: thread-safe in-memory list of query records; `summary()` computes total / avg-confidence / avg-latency / avg-retries / strategy breakdown / low-confidence-rate / grounded-rate / gave-up-rate
+- `api/main.py` — full FastAPI implementation:
+  - `/health` returns active backend, chat model, embedding model, Qdrant mode
+  - `/ingest` accepts PDF/TXT upload, validates extension, saves to `data/uploads/`, calls `Phase3Pipeline.ingest()`
+  - `/query` accepts query + optional strategy override, calls pipeline, records to MetricsTracker
+  - `/metrics` returns aggregated MetricsSummary
+  - Lifespan context manager loads `Phase3Pipeline` and `MetricsTracker` once at startup; dependency-injected via `Depends` so tests can override
+- `ui/app.py` — fully wired Streamlit dashboard:
+  - Sidebar: strategy override, file uploader (POST /ingest), backend health caption
+  - Main: query input, top-line metrics (strategy, confidence, latency, retries), status chips (grounded / agent-success / rewritten), answer panel, expandable sources
+  - System Metrics expander: total / avg / rates + strategy breakdown bar chart
+- `tests/test_phase4.py` — 15 new tests covering all 4 endpoints (TestClient with dependency overrides + fake pipeline) plus MetricsTracker unit tests
+
+### Changed
+- `api/models.py` — `QueryResponse` adds `gave_up` and `final_query` fields (matching Phase3Pipeline output); `MetricsSummary` adds `avg_retry_count`, `grounded_rate`, `gave_up_rate`; `QueryRequest.strategy` typed as `Literal["rag", "hybrid", "structured"]` for validation; new `HealthResponse` model
+- `pipeline.py` — `Phase3Pipeline.query(strategy_override=)` supports forced one-shot strategy: bypasses classifier + agent retry, runs retrieve → rerank → generate directly. New `_query_direct` helper
+- `.gitignore` — adds `data/qdrant/` and `data/uploads/` (runtime-only artifacts)
+
+### Test Results
+
+#### Unit Tests — `pytest tests/ -v`
+- **71/71 passed** (0 failures)
+- Phase 1: 24, Phase 2: 21, Phase 3: 11, Phase 4: 15 — no regressions
+- Phase 4 tests use FastAPI `TestClient` with `dependency_overrides` to inject a `_FakePipeline` — tests don't load cross-encoder, don't hit Ollama, don't touch Qdrant
+
+#### End-to-End API Smoke Test
+Started `uvicorn api.main:app --port 8765`, lifespan completed in ~48s (loaded Phase3Pipeline = embedder + Qdrant + cross-encoder + sparse + reranker)
+
+| Endpoint | Method | Result |
+|---|---|---|
+| `/health` | GET | `{status: ok, llm_backend: ollama, chat_model: mistral:7b, embedding_model: nomic-embed-text, qdrant_mode: local}` |
+| `/metrics` (empty) | GET | `total_queries: 0`, all rates 0.0 |
+| `/query` (forced rag) | POST | Coherent RAG answer about retrieval-augmented generation; latency 20.9s; confidence 0.595 |
+| `/metrics` (after 1) | GET | `total_queries: 1, avg_confidence: 0.595, avg_latency_ms: 20952.4, strategy_breakdown: {rag:1}, low_confidence_rate: 1.0, grounded_rate: 1.0` |
+
+### Notes
+- Strategy override (`request.strategy`) bypasses both QueryRouter classifier AND AgentLoop retry — single-shot direct retrieval. This is the expected behavior for "force this specific strategy" testing
+- The forced-rag query returned confidence 0.595 (just below the 0.6 gate), which would have triggered the agent loop in auto mode; with override, the system honestly returns the result and the metrics expose it as low_confidence_rate=1.0
+- Lifespan startup is slow (~48s) because Phase3Pipeline initializes both Qdrant client and cross-encoder model. This is one-time at server boot, not per-request
+- UI talks to API at `http://localhost:8000` — user starts both: `uvicorn api.main:app` then `streamlit run ui/app.py`
+
+---
+
 ## 2026-04-29 — Phase 3: Control Layer
 
 ### Added

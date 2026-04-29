@@ -37,6 +37,7 @@ class AgentLoop:
         retry_count = 0
         last_strategy = "unknown"
         last_confidence = 0.0
+        last_chunks: List[RetrievedChunk] = []
 
         while retry_count <= settings.max_agent_retries:
             chunks, strategy = self.router.route(current_query)
@@ -47,6 +48,7 @@ class AgentLoop:
             confidence = self.scorer.score(current_query, chunks)
             last_strategy = strategy
             last_confidence = confidence
+            last_chunks = chunks
 
             if confidence >= settings.confidence_threshold:
                 log.info(
@@ -82,7 +84,11 @@ class AgentLoop:
             best_confidence=round(last_confidence, 3),
         )
         return AgentResult(
-            chunks=[],
+            # Return the last-attempt chunks (not empty) so callers can surface
+            # what was retrieved for debugging — the answer remains the
+            # FALLBACK_RESPONSE, but visibility into chunk content matters when
+            # the cross-encoder scored everything zero.
+            chunks=last_chunks,
             final_query=current_query,
             strategy=last_strategy,
             confidence=last_confidence,

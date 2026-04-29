@@ -1,10 +1,13 @@
-from typing import List, Optional
+from typing import List, Optional, Literal
 from pydantic import BaseModel, Field
+
+
+StrategyName = Literal["rag", "hybrid", "structured"]
 
 
 class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=1000)
-    strategy: Optional[str] = Field(
+    strategy: Optional[StrategyName] = Field(
         None, description="Override routing: 'rag' | 'hybrid' | 'structured' | None (auto)"
     )
 
@@ -24,6 +27,8 @@ class QueryResponse(BaseModel):
     latency_ms: float
     retry_count: int
     grounded: bool
+    gave_up: bool = False
+    final_query: Optional[str] = None
 
 
 class IngestResponse(BaseModel):
@@ -36,5 +41,16 @@ class MetricsSummary(BaseModel):
     total_queries: int
     avg_confidence: float
     avg_latency_ms: float
+    avg_retry_count: float
     strategy_breakdown: dict[str, int]
     low_confidence_rate: float
+    grounded_rate: float
+    gave_up_rate: float
+
+
+class HealthResponse(BaseModel):
+    status: str
+    llm_backend: str
+    chat_model: str
+    embedding_model: str
+    qdrant_mode: str

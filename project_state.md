@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-**Phase 4 — API + UI** (Up Next)
+**Phase 5 — Evaluation + README** (Up Next)
 
 ---
 
@@ -65,11 +65,13 @@
 ---
 
 ## Phase 4: API + UI
-- [ ] api/models.py — Pydantic request/response models
-- [ ] api/main.py — FastAPI: /ingest, /query, /metrics, /health
-- [ ] ui/app.py — Streamlit dashboard
-- [ ] Observability: /metrics endpoint with latency + strategy stats
-- [ ] Phase 4 tests passing
+- [x] api/models.py — Pydantic v2 models for all req/resp + Literal strategy validation
+- [x] api/main.py — FastAPI with lifespan + dependency injection: /ingest, /query, /metrics, /health
+- [x] api/metrics.py — thread-safe MetricsTracker + summary calculation
+- [x] ui/app.py — Streamlit dashboard with strategy override, ingestion, top-line metrics, sources, /metrics panel
+- [x] Strategy override on Phase3Pipeline.query() — direct one-shot path bypassing router + agent loop
+- [x] Phase 4 tests passing — 71/71 (15 new Phase 4 tests)
+- [x] End-to-end API smoke test — lifespan startup, /health, /query (real Mistral generation), /metrics aggregation verified
 - [ ] Phase 4 committed (with user approval)
 
 ---
@@ -86,8 +88,9 @@
 - **Phase 1 — Foundation** (2026-04-28) — 24/24 tests passing, smoke test verified end-to-end
 - **Phase 2 — Intelligence** (2026-04-28) — 45/45 tests passing (BM25, RRF, structured, reranker, contextual)
 - **Phase 3 — Control Layer** (2026-04-29) — 56/56 tests passing, all 4 query paths verified (success / retry-success / out-of-domain rejection / honest give-up)
+- **Phase 4 — API + UI** (2026-04-29) — 71/71 tests passing, all 4 endpoints + Streamlit dashboard verified end-to-end with real Phase3Pipeline
 
 ---
 
 ## Last Updated
-2026-04-29 — Phase 3 complete, pending commit
+2026-04-29 — Phase 4 complete, pending commit

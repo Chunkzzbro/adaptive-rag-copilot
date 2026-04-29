@@ -162,7 +162,9 @@ class TestAgentLoop:
         result = agent.run("hopeless query")
 
         assert result.gave_up is True
-        assert result.chunks == []
+        # Last-attempt chunks are returned (not empty) so callers can surface them
+        assert len(result.chunks) == 1
+        assert result.chunks[0].chunk_id == "c"
         assert result.retry_count == settings.max_agent_retries + 1
         # Rewrites happen on attempts 1 and 2 but not on the final attempt
         assert agent.rewrite_calls == settings.max_agent_retries
