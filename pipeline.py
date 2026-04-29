@@ -15,7 +15,10 @@ from retrieval.sparse import SparseRetriever
 from retrieval.hybrid import HybridRetriever
 from retrieval.structured import StructuredRetriever
 from retrieval.reranker import CrossEncoderReranker
+from retrieval.router import QueryRouter
+from agent.loop import AgentLoop
 from generation.generator import Generator
+from generation.prompts import FALLBACK_RESPONSE
 from generation.guardrails import GuardrailChecker
 from evaluation.confidence import ConfidenceScorer
 
@@ -165,4 +168,112 @@ class Phase2Pipeline:
             "latency_ms": round(latency_ms, 1),
             "retry_count": 0,
             "grounded": grounded,
+        }
+
+
+class Phase3Pipeline:
+    """Phase 3: query routing → agent retry loop → reranker → generation → guardrail."""
+
+    def __init__(self):
+        self.embedder = Embedder()
+        self.dense = DenseRetriever(self.embedder, qdrant_client=self.embedder.qdrant)
+        self.sparse = SparseRetriever()
+        self.hybrid = HybridRetriever(self.dense, self.sparse)
+        self.structured = StructuredRetriever(self.dense)
+        self.reranker = CrossEncoderReranker()
+        self.scorer = ConfidenceScorer()
+        self.router = QueryRouter(self.dense, self.hybrid, self.structured)
+        # Reranker runs inside the agent loop so confidence scoring uses
+        # consistent cross-encoder scores regardless of which retriever ran
+        self.agent = AgentLoop(self.router, self.scorer, reranker=self.reranker)
+        self.generator = Generator()
+        self.guardrail = GuardrailChecker()
+        self.metadata_extractor = MetadataExtractor()
+
+    def ingest(self, path: str, contextual: bool = False) -> int:
+        loader = DocumentLoader()
+        chunker = SemanticChunker(
+            target_tokens=settings.chunk_target_tokens,
+            overlap_tokens=settings.chunk_overlap_tokens,
+        )
+        p = Path(path)
+        docs = loader.load_directory(p) if p.is_dir() else loader.load(p)
+        chunks = chunker.chunk(docs)
+
+        self.embedder.embed_and_store(chunks, contextual=contextual)
+        self.sparse.build_index(chunks)
+        self.sparse.save_index()
+
+        metadata = self.metadata_extractor.extract(chunks)
+        self.metadata_extractor.store(metadata)
+
+        log.info("ingest_complete_phase3", path=path, chunks=len(chunks), contextual=contextual)
+        return len(chunks)
+
+    def query(self, query: str) -> dict:
+        start = time.perf_counter()
+
+        agent_result = self.agent.run(query)
+
+        # If agent gave up, short-circuit to fallback response
+        if agent_result.gave_up or not agent_result.chunks:
+            latency_ms = (time.perf_counter() - start) * 1000
+            log.info(
+                "query_gave_up",
+                query=query[:60],
+                strategy=agent_result.strategy,
+                retry_count=agent_result.retry_count,
+                confidence=round(agent_result.confidence, 3),
+                latency_ms=round(latency_ms, 1),
+            )
+            return {
+                "answer": FALLBACK_RESPONSE,
+                "sources": [],
+                "strategy_used": agent_result.strategy,
+                "confidence": round(agent_result.confidence, 3),
+                "latency_ms": round(latency_ms, 1),
+                "retry_count": agent_result.retry_count,
+                "grounded": False,
+                "final_query": agent_result.final_query,
+                "gave_up": True,
+            }
+
+        # Chunks are already reranked inside the agent loop
+        reranked = agent_result.chunks
+        gen_result = self.generator.generate(agent_result.final_query, reranked)
+        grounded = self.guardrail.is_grounded(gen_result.answer, reranked)
+        latency_ms = (time.perf_counter() - start) * 1000
+
+        log.info(
+            "query_complete",
+            query=query[:60],
+            final_query=agent_result.final_query[:60],
+            strategy=agent_result.strategy,
+            confidence=round(agent_result.confidence, 3),
+            retry_count=agent_result.retry_count,
+            grounded=grounded,
+            latency_ms=round(latency_ms, 1),
+            input_tokens=gen_result.input_tokens,
+            output_tokens=gen_result.output_tokens,
+            cache_hit=gen_result.cache_hit,
+        )
+
+        return {
+            "answer": gen_result.answer,
+            "sources": [
+                {
+                    "chunk_id": c.chunk_id,
+                    "text": c.text,
+                    "source": c.source,
+                    "score": round(c.score, 4),
+                }
+                for c in reranked
+            ],
+            "strategy_used": agent_result.strategy,
+            "confidence": round(agent_result.confidence, 3),
+            "latency_ms": round(latency_ms, 1),
+            "retry_count": agent_result.retry_count,
+            "grounded": grounded,
+            "final_query": agent_result.final_query,
+            "gave_up": False,
         }

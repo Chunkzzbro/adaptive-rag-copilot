@@ -49,6 +49,54 @@
 
 ---
 
+## 2026-04-29 — Phase 3: Control Layer
+
+### Added
+- `pipeline.py` — `Phase3Pipeline`: orchestrates router → agent loop → generator → guardrail; ingest builds Qdrant + BM25 + metadata SQLite in one pass
+- `tests/test_phase3.py` — 11 new unit tests:
+  - QueryRouter dispatch (entity/analytical/general → correct retriever)
+  - AgentLoop: high-confidence first-try, low-confidence retry-and-succeed, persistent low-confidence give-up, no-rewrite-on-final-attempt, borderline-threshold success, reranker-called-per-iteration, reranker-skipped-when-empty, strategy-recorded-on-give-up
+- `smoke_test_phase3.py` — end-to-end exercise of all 3 strategies + agent retry + give-up paths
+
+### Changed
+- `agent/loop.py` — `AgentResult` now includes `strategy` and `confidence` fields (previously only had chunks/final_query/retry_count/gave_up); `AgentLoop.__init__` accepts an optional `reranker`
+- `agent/loop.py` — **architectural fix:** reranker now runs **inside** each agent-loop iteration (route → rerank → score), not after the loop. This makes confidence scoring consistent across strategies — RRF fusion scores (~0.03 range) are not comparable to Qdrant cosine scores (~0.6 range), so without per-iteration reranking, hybrid queries got falsely-low confidence and triggered unnecessary retries. With cross-encoder logits, all strategies score on the same scale.
+- `pipeline.py` — `Phase3Pipeline` passes reranker into AgentLoop; removed duplicate post-loop rerank call
+
+### Audit Notes (already-complete stubs reviewed and validated)
+- `retrieval/classifier.py` — rule-based classifier was complete in Phase 1 stub: ENTITY_SIGNALS regex (`what is`, `who is`, `define`, `definition of`, `meaning of`) → structured; ANALYTICAL_SIGNALS (`compare`, `relationship`, `difference`, `how does`, `why does`, `analyze`, `summarize`, `explain`) → hybrid; short queries (≤6 tokens) → hybrid; else → rag
+- `retrieval/router.py` — dispatches to {rag: dense, hybrid: hybrid, structured: structured} based on classifier output
+- `agent/loop.py` core retry logic — verified semantics: `while retry_count <= max_agent_retries` runs 3 attempts when max=2 (initial + 2 retries); rewriting suppressed on final attempt to avoid wasted LLM calls
+- `evaluation/confidence.py` — `_normalize` handles both [0,1] cosine scores and out-of-range cross-encoder logits (sigmoid)
+
+### Test Results
+
+#### Unit Tests — `pytest tests/ -v`
+- **56/56 passed** (0 failures)
+- Phase 1: 24/24, Phase 2: 21/21, Phase 3: 11/11 — no regressions
+
+#### End-to-End Smoke Test — `python smoke_test_phase3.py`
+
+Document ingested: 5 chunks → Qdrant (768-dim) + BM25 pickle + metadata SQLite (5 rows extracted via `mistral:7b`)
+
+| # | Query | Strategy | Retries | Confidence | Grounded | Latency | Notes |
+|---|---|---|---|---|---|---|---|
+| 1 | What is retrieval-augmented generation? | structured | 0 | 0.770 | ✓ | 20.6s | entity-lookup signal → structured retriever |
+| 2 | Compare semantic chunking with fixed-size chunking | hybrid | 0 | 0.684 | ✓ | 21.5s | analytical signal → hybrid; cross-encoder rerank fixes prior 0.032 false-low |
+| 3 | Large language models can suffer from hallucination... | rag → hybrid | 3 (gave up) | 0.008 | ✗ | 35.0s | cross-encoder honestly low — no hallucination content; agent rewrote twice, gave up |
+| 4 | What is the population of Mars in 2070? | structured → rag | 3 (gave up) | 0.0 | ✗ | 27.8s | out-of-domain query; cross-encoder = 0.0; correct rejection |
+
+**Backend:** `LLM_BACKEND=ollama / mistral:7b`, `EMBEDDING_BACKEND=ollama / nomic-embed-text`
+
+### Notes
+- Architectural validation: Q2 (hybrid) went from confidence=0.032 (pre-fix, RRF scores treated as confidence) to confidence=0.684 (post-fix, cross-encoder logits) — single-iteration success instead of unnecessary retry
+- Q3 demonstrates **honest failure**: cross-encoder finds no exact match for hallucination content, agent retries with rewrites, gives up. This is more correct than Phase 1's behaviour where raw cosine scores produced false confidence on tangentially-related chunks
+- Q4 demonstrates **out-of-domain rejection**: agent loop correctly returns FALLBACK_RESPONSE; the cross-encoder gives 0.0 even after rewrites
+- Routing dynamism: agent loop's rewrites can change classifier-assigned strategy across attempts (Q3 went rag → rag → hybrid as queries were rewritten)
+- Phase 3 implementation complete; RAGAS benchmark deferred to Phase 5 (needs API key for judge)
+
+---
+
 ## 2026-04-28 — Phase 2: Intelligence
 
 ### Added

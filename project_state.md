@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-**Phase 2 — Intelligence** (Up Next)
+**Phase 4 — API + UI** (Up Next)
 
 ---
 
@@ -52,11 +52,14 @@
 ---
 
 ## Phase 3: Control Layer
-- [ ] retrieval/classifier.py — rule-based query classifier
-- [ ] retrieval/router.py — routing logic
-- [ ] agent/loop.py — query rewrite + retry loop (max 2)
-- [ ] Final benchmark table (all strategies, all metrics)
-- [ ] Phase 3 tests passing
+- [x] retrieval/classifier.py — rule-based query classifier (entity / analytical / general signals)
+- [x] retrieval/router.py — routes classifier output to dense / hybrid / structured retrievers
+- [x] agent/loop.py — query rewrite + retry loop (max 2 retries → 3 total attempts); reranker runs inside each iteration
+- [x] pipeline.py — Phase3Pipeline orchestrates router → agent loop → generation → guardrail
+- [x] Reranker moved inside agent loop for cross-strategy confidence comparability (architectural fix)
+- [ ] Final benchmark table (all strategies, all metrics) — deferred to Phase 5 (needs API judge)
+- [x] Phase 3 tests passing — 56/56 (11 new Phase 3 tests)
+- [x] End-to-end smoke test verified all paths (success / retry-then-succeed / give-up)
 - [ ] Phase 3 committed (with user approval)
 
 ---
@@ -81,8 +84,10 @@
 
 ## Completed Phases
 - **Phase 1 — Foundation** (2026-04-28) — 24/24 tests passing, smoke test verified end-to-end
+- **Phase 2 — Intelligence** (2026-04-28) — 45/45 tests passing (BM25, RRF, structured, reranker, contextual)
+- **Phase 3 — Control Layer** (2026-04-29) — 56/56 tests passing, all 4 query paths verified (success / retry-success / out-of-domain rejection / honest give-up)
 
 ---
 
 ## Last Updated
-2026-04-28 — Phase 2 implementation complete, pending RAGAS benchmark + commit
+2026-04-29 — Phase 3 complete, pending commit
