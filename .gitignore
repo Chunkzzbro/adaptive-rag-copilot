@@ -33,10 +33,11 @@ logs/*.log
 .coverage
 htmlcov/
 
-# IDE
+# IDE / tooling
 .vscode/
 .idea/
 *.swp
+.claude/
 
 # OS
 .DS_Store
