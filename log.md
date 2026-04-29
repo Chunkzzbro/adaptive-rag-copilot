@@ -49,6 +49,31 @@
 
 ---
 
+## 2026-04-29 — Phase 5: Evaluation + README
+
+### Added
+- `README.md` — portfolio-quality README covering:
+  - Hero / objective ("AI systems engineering, not LLM usage")
+  - Architecture (ingestion + query pipelines as ASCII diagrams)
+  - Quick-start (5-minute setup) + run instructions for both backends
+  - Retrieval strategies table (when each wins, mechanism)
+  - Confidence gate explanation
+  - Engineering decisions table (12 choices vs alternatives, with rationale)
+  - **Failure cases observed during real usage** (8 distinct symptoms, each with root cause and fix) — this is the headline section, written from first-hand experience during Phase 4 debugging
+  - Observability examples (sample structlog JSON, /metrics output)
+  - Smoke-test benchmark table (Phase 3 pipeline, 4 representative queries)
+  - Project structure
+  - Known limitations (cross-encoder is factoid-trained, Mistral 7B is poor at query rewriting, etc.)
+  - Future work
+  - Stack table (local vs production)
+
+### Notes
+- RAGAS full evaluation run deferred: requires Anthropic/OpenAI API key for the judge model; `evaluation/runner.py` is wired and ready, one command produces the table once a key is provided
+- README written to be readable cold by a hiring manager — explicit "what this demonstrates" bullets at the top, failure-case section showing the system's edge handling, honest limitations rather than glossing
+- The sample document used in the smoke benchmark is the in-repo `data/documents/ai_fundamentals.txt` (gitignored from the user's actual data), 9 sections covering core AI/RAG topics — sufficient for demonstrating routing, agent retry, and out-of-domain rejection without needing a corpus
+
+---
+
 ## 2026-04-29 — Phase 4: Bug Fixes from Real-World Use
 
 After deploying the API + UI and running queries against actual user PDFs (a 7-page

@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-**Phase 5 — Evaluation + README** (Up Next)
+**Phase 5 — Evaluation + README** (In Progress)
 
 ---
 
@@ -77,10 +77,11 @@
 ---
 
 ## Phase 5: Evaluation + README
-- [ ] Full RAGAS evaluation run (all strategies, full test set)
-- [ ] Benchmark comparison table finalized
-- [ ] README.md — architecture, decisions, trade-offs, failure cases, limitations
+- [ ] Full RAGAS evaluation run — deferred (requires API key for judge model; runner ready)
+- [x] Smoke-test benchmark table captured (4 representative queries × Phase 3 pipeline) — recorded in README + log.md
+- [x] README.md — architecture, decisions, observed failure cases with root causes, limitations, future work
 - [ ] Phase 5 committed (with user approval)
+- [ ] GitHub remote set + initial push
 
 ---
 
